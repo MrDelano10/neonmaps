@@ -81,6 +81,7 @@
   #limit{position:fixed;left:84px;bottom:calc(var(--sb) + 136px);z-index:9;width:52px;height:52px;border-radius:50%;background:#fff;border:5px solid #e2001a;display:none;align-items:center;justify-content:center;font:800 19px Inter,sans-serif;color:#111}
   #speed.over{border-color:#ff3b5c;background:rgba(80,10,25,.9)}
   #layerBtn.off{opacity:.45}
+  #btnCompass.on{background:#ff4fd8;border-color:#fff}
   .maplibregl-ctrl-attrib{background:rgba(0,0,0,.4)!important;color:#888!important;font-size:10px}
   .maplibregl-ctrl-attrib a{color:#aaa!important}
   .maplibregl-ctrl-bottom-right{bottom:var(--sb)}
@@ -112,6 +113,9 @@
 <div id="btns">
   <button class="rbtn" id="layerBtn" title="Flitspalen aan/uit">
     <svg viewBox="0 0 24 24" fill="none" stroke="#4fc3ff" stroke-width="2.2"><rect x="3" y="7" width="18" height="12" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>
+  </button>
+  <button class="rbtn" id="btnCompass" title="Kompas">
+    <svg viewBox="0 0 24 24"><path d="M12 2l4 10h-8z" fill="#ff3b5c"/><path d="M12 22l-4-10h8z" fill="#fff"/></svg>
   </button>
   <button class="rbtn" id="btn3d" title="2D/3D">3D</button>
   <button class="rbtn" id="btnLocate" title="Centreer">
@@ -288,8 +292,61 @@ function onPos(pos){
 function camFollow(){
   if(!me) return;
   if(navigating) map.easeTo({center:me, bearing:heading, pitch:is3d?62:0, zoom:17.2, duration:900, offset:[0,140]});
+  else if(compassOn) map.easeTo({center:me, bearing:heading, duration:600});
   else map.easeTo({center:me, duration:600});
 }
+
+// ---------- Kompas: volg de richting van je telefoon ----------
+let compassOn=false, compassHeading=null, lastCompassApply=0;
+function onOrient(e){
+  let h = (e.webkitCompassHeading!=null) ? e.webkitCompassHeading
+        : (e.absolute && e.alpha!=null) ? 360-e.alpha : null;
+  if(h==null || isNaN(h)) return;
+  h = (h + ((screen.orientation && screen.orientation.angle) || 0) + 360) % 360;
+  // rustig bijsturen zodat de kaart niet trilt
+  if(compassHeading==null) compassHeading=h;
+  else{ const d=((h-compassHeading+540)%360)-180; compassHeading=(compassHeading+d*0.25+360)%360; }
+  // bij snel rijden is de GPS-richting betrouwbaarder
+  if(typeof curKmh!=='undefined' && curKmh>15) return;
+  heading=compassHeading;
+  player.setRotation(heading);
+  const now=performance.now();
+  if(follow && now-lastCompassApply>80 && !map.isMoving()){
+    lastCompassApply=now;
+    map.jumpTo({bearing:heading});
+  }
+}
+async function startCompass(fromTap){
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function'){
+      if(!fromTap) return false; // iPhone vraagt toestemming alleen na een tik
+      const r = await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted'){ toast('Geen toegang tot het kompas'); return false; }
+    }
+  }catch(e){ toast('Kompas niet beschikbaar'); return false; }
+  window.addEventListener('deviceorientationabsolute', onOrient);
+  window.addEventListener('deviceorientation', onOrient);
+  compassOn=true; follow=true;
+  $('btnCompass').classList.add('on');
+  return true;
+}
+function stopCompass(){
+  window.removeEventListener('deviceorientationabsolute', onOrient);
+  window.removeEventListener('deviceorientation', onOrient);
+  compassOn=false; compassHeading=null;
+  $('btnCompass').classList.remove('on');
+  if(!navigating) map.easeTo({bearing:0, duration:600});
+}
+$('btnCompass').onclick = async ()=>{
+  if(compassOn){ stopCompass(); toast('Kompas uit'); }
+  else if(await startCompass(true)) toast('Kaart volgt je richting');
+};
+// Android: meteen aan. iPhone: bij de eerste tik op het scherm.
+startCompass(false);
+document.addEventListener('click', function firstTap(){
+  document.removeEventListener('click', firstTap);
+  if(!compassOn) startCompass(true);
+});
 
 // ---------- Route-lagen ----------
 map.on('load', ()=>{
