@@ -157,10 +157,11 @@ const C = {
 const roadClassColor = ['match',['get','class'],
   'motorway',C.motorway,'trunk',C.major,'primary',C.major,
   'secondary',C.mid,'tertiary',C.mid, C.minor];
-const roadWidth = ['interpolate',['exponential',1.6],['zoom'],
-  10,['match',['get','class'],['motorway','trunk'],2.2,'primary',1.6,['secondary','tertiary'],1,0.4],
-  15,['match',['get','class'],['motorway','trunk'],10,'primary',8,['secondary','tertiary'],6,3.5],
-  19,['match',['get','class'],['motorway','trunk'],48,'primary',40,['secondary','tertiary'],32,20]];
+const roadW = k => ['interpolate',['exponential',1.6],['zoom'],
+  10,['match',['get','class'],['motorway','trunk'],2.2*k,'primary',1.6*k,['secondary','tertiary'],1*k,0.4*k],
+  15,['match',['get','class'],['motorway','trunk'],10*k,'primary',8*k,['secondary','tertiary'],6*k,3.5*k],
+  19,['match',['get','class'],['motorway','trunk'],48*k,'primary',40*k,['secondary','tertiary'],32*k,20*k]];
+const roadWidth = roadW(1);
 const roadFilter = ['all',['==',['geometry-type'],'LineString'],
   ['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service','street'],true,false]];
 
@@ -177,7 +178,7 @@ const style = {
     {id:'waterway',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':C.water,'line-width':2}},
     {id:'road-casing',type:'line',source:'omt','source-layer':'transportation',filter:roadFilter,
       layout:{'line-cap':'round','line-join':'round'},
-      paint:{'line-color':C.casing,'line-width':['*',roadWidth,1.35]}},
+      paint:{'line-color':C.casing,'line-width':roadW(1.35)}},
     {id:'road',type:'line',source:'omt','source-layer':'transportation',filter:roadFilter,
       layout:{'line-cap':'round','line-join':'round'},
       paint:{'line-color':roadClassColor,'line-width':roadWidth}},
@@ -299,8 +300,11 @@ map.on('load', ()=>{
   map.addSource('tc',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({id:'tc-line',type:'line',source:'tc',layout:{'line-cap':'round','line-join':'round'},
     paint:{'line-color':'#ffb020','line-width':['interpolate',['linear'],['zoom'],10,3,18,10],'line-opacity':.75,'line-dasharray':[2,1.5]}},'route-glow');
-  startGPS();
+  if(route) map.getSource('route').setData({type:'Feature',geometry:route.geometry});
 });
+// GPS start meteen, ook als de kaart nog laadt
+startGPS();
+map.on('error', e=>{ console.log('kaartfout', e && e.error); });
 
 // ---------- Zoeken (Photon) ----------
 let sTimer=null;
@@ -363,7 +367,8 @@ async function getRoute(){
     const r = await fetch(url); const j = await r.json();
     if(j.code!=='Ok' || !j.routes.length) throw 0;
     route=j.routes[0]; stepIdx=0;
-    map.getSource('route').setData({type:'Feature',geometry:route.geometry});
+    const src=map.getSource('route');
+    if(src) src.setData({type:'Feature',geometry:route.geometry});
     return true;
   }catch(e){ $('sheetSub').textContent='Geen route gevonden'; toast('Route mislukt'); return false; }
 }
