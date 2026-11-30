@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#120c2e">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=Anton&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#120c2e; --panel:rgba(14,10,36,.88); --pink:#ff4fd8; --pink2:#ff9bea;
@@ -98,6 +98,33 @@
   #poiDetails .hours div{white-space:nowrap}
   #poiBtns{display:flex;gap:10px;margin-top:14px}
   .dest{background:none;border:0;box-shadow:none;width:34px;height:44px}
+  /* wanted-sterren */
+  #stars{position:fixed;right:14px;top:calc(var(--st) + 104px);z-index:12;display:none;gap:3px;font-size:26px;line-height:1;letter-spacing:1px}
+  #stars span{color:rgba(255,255,255,.22);text-shadow:0 2px 6px rgba(0,0,0,.6)}
+  #stars span.on{color:#fff;text-shadow:0 0 10px #ff3b5c,0 0 2px #000;animation:starblink .6s steps(2) infinite}
+  @keyframes starblink{50%{color:#ffd166}}
+  body.wanted #glow{animation:siren 1s linear infinite}
+  @keyframes siren{0%,49%{box-shadow:inset 0 0 110px rgba(255,40,70,.55)}50%,100%{box-shadow:inset 0 0 110px rgba(40,110,255,.55)}}
+  #alert{top:calc(var(--st) + 140px)}
+  /* missie-intro en missie geslaagd */
+  .anton{font-family:Anton,Impact,'Arial Narrow',sans-serif;font-weight:400;letter-spacing:.02em}
+  #mission{position:fixed;left:0;right:0;top:34%;z-index:30;text-align:center;pointer-events:none;opacity:0;transition:opacity .5s}
+  #mission.show{opacity:1}
+  #mission .t{font-size:22px;color:var(--pink);text-shadow:0 0 18px rgba(255,79,216,.8)}
+  #mission .n{font-size:40px;color:#fff;text-transform:uppercase;padding:0 20px;text-shadow:0 3px 0 #000,0 0 24px rgba(0,0,0,.7);line-height:1.05;margin-top:4px}
+  #passed{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(8,4,24,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:20px}
+  #passed .box{width:100%;max-width:380px;text-align:center;animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
+  @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+  #passed .big{font-size:54px;line-height:.95;background:linear-gradient(180deg,#ffe38a,#ff9f1c 55%,#ff4fd8);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 0 #000) drop-shadow(0 0 20px rgba(255,159,28,.5));text-transform:uppercase}
+  #passed .sub{font-size:16px;color:var(--muted);margin:8px 0 18px}
+  #passed .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  #passed .stat{padding:12px;text-align:left}
+  #passed .stat b{display:block;font-size:22px;font-weight:800}
+  #passed .stat span{font-size:12px;color:var(--muted)}
+  #passed .resp{font-size:30px;color:#7cff6b;text-shadow:0 0 16px rgba(124,255,107,.6);margin:6px 0 2px}
+  #passed .lvl{font-size:13px;color:var(--muted);margin-bottom:16px}
+  #passed .bar{height:8px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:6px 0 16px}
+  #passed .bar i{display:block;height:100%;background:linear-gradient(90deg,#ff4fd8,#ffd166);width:0;transition:width 1.2s ease-out}
   .maplibregl-ctrl-attrib{background:rgba(0,0,0,.4)!important;color:#888!important;font-size:10px}
   .maplibregl-ctrl-attrib a{color:#aaa!important}
   .maplibregl-ctrl-bottom-right{bottom:var(--sb)}
@@ -165,6 +192,27 @@
   <div id="poiBtns">
     <button class="btn ghost" id="poiHome">Als thuis</button>
     <button class="btn go" id="poiRoute">Route hierheen</button>
+  </div>
+</div>
+
+<div id="stars"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div>
+
+<div id="mission"><div class="t anton">NIEUWE MISSIE</div><div class="n anton" id="missionName"></div></div>
+
+<div id="passed">
+  <div class="box">
+    <div class="big anton">Missie geslaagd</div>
+    <div class="sub" id="passedName"></div>
+    <div class="grid">
+      <div class="stat panel"><b id="pTime">–</b><span>rijtijd</span></div>
+      <div class="stat panel"><b id="pDist">–</b><span>afstand</span></div>
+      <div class="stat panel"><b id="pAvg">–</b><span>gem. snelheid</span></div>
+      <div class="stat panel"><b id="pOver">–</b><span>te snel gereden</span></div>
+    </div>
+    <div class="resp anton" id="pResp">+0 RESPECT</div>
+    <div class="lvl" id="pLvl"></div>
+    <div class="bar"><i id="pBar"></i></div>
+    <button class="btn go" id="pOk" style="width:100%">Verder rijden</button>
   </div>
 </div>
 
@@ -378,6 +426,9 @@ function startGPS(){
 let disp=null, animFrom=null, animTo=null, animStart=0, animDur=1000, lastFixTime=0;
 let targetHeading=0, dispHeading=0, camLockUntil=0, routeIdx=0, lastRouteDraw=0;
 let lastCam=null;
+// slimme camera + rit-gegevens voor de missie
+let camZoom=null, camPitch=null, smoothKmh=0, nextDist=Infinity;
+let trip=null, arrived=false;
 
 function onPos(pos){
   const p=[pos.coords.longitude,pos.coords.latitude];
@@ -392,6 +443,12 @@ function onPos(pos){
   me=p;
   // animatie van de huidige getoonde plek naar de nieuwe GPS-plek
   const now=performance.now();
+  if(navigating && trip){
+    if(trip.last){ const d=dist(trip.last,p); if(d<500) trip.dist+=d; }
+    trip.last=p;
+    if(curLimit && kmh>curLimit+5) trip.overSec += Math.min(5,(now-trip.lastT)/1000);
+    trip.lastT=now;
+  }
   if(!disp){ disp=p.slice(); animFrom=p.slice(); animTo=p.slice(); dispHeading=targetHeading; }
   else{
     animFrom=disp.slice(); animTo=p;
@@ -465,14 +522,27 @@ function frame(now){
     const dh=((targetHeading-dispHeading+540)%360)-180;
     dispHeading=(dispHeading+dh*0.12+360)%360;
     player.setLngLat(pos).setRotation(dispHeading);
+    // slimme camera: uitzoomen als je snel rijdt, inzoomen vlak voor een afslag
+    smoothKmh += ((typeof curKmh!=='undefined'?curKmh:0)-smoothKmh)*0.03;
+    if(navigating && follow && now>camLockUntil){
+      const v=smoothKmh;
+      let z = v<25 ? 17.6 : v<50 ? 17.6-(v-25)/25*0.6 : v<90 ? 17.0-(v-50)/40*0.8 : v<130 ? 16.2-(v-90)/40*0.6 : 15.6;
+      if(nextDist<200) z=Math.max(z, 17.4);          // afslag in zicht: dichterbij
+      const pt = is3d ? (v>70 ? 67 : nextDist<200 ? 58 : 63) : 0;
+      if(camZoom==null){ camZoom=map.getZoom(); camPitch=map.getPitch(); }
+      camZoom += (z-camZoom)*0.025;
+      camPitch += (pt-camPitch)*0.04;
+    }
     if(follow && now>camLockUntil){
       const rotate = navigating || compassOn;
       const moved = !lastCam || Math.abs(lastCam[0]-pos[0])>1e-7 || Math.abs(lastCam[1]-pos[1])>1e-7 ||
-                    (rotate && Math.abs(((lastCam[2]-dispHeading+540)%360)-180)>0.15);
+                    (rotate && Math.abs(((lastCam[2]-dispHeading+540)%360)-180)>0.15) ||
+                    (navigating && camZoom!=null && (Math.abs(lastCam[3]-camZoom)>0.002 || Math.abs(lastCam[4]-camPitch)>0.05));
       if(moved){
         const o={center:pos}; if(rotate) o.bearing=dispHeading;
+        if(navigating && camZoom!=null){ o.zoom=camZoom; o.pitch=camPitch; }
         map.jumpTo(o);
-        lastCam=[pos[0],pos[1],dispHeading];
+        lastCam=[pos[0],pos[1],dispHeading,camZoom,camPitch];
       }
     }
   }
@@ -774,6 +844,10 @@ $('btnGo').onclick = async ()=>{
   navigating=true; follow=true;
   $('sheet').style.display='none'; $('searchWrap').style.display='none'; closePoi();
   $('instr').style.display='flex'; $('navBar').style.display='flex'; $('speed').style.display='flex';
+  if(!actx){ try{ actx=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  camZoom=null; camPitch=null; nextDist=Infinity; arrived=false;
+  trip={start:Date.now(), dist:0, last:me, lastT:performance.now(), overSec:0, name:destName};
+  showMission(destName);
   try{ if('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
   updateNav(); camFollow();
 };
@@ -781,6 +855,7 @@ $('btnCancel').onclick = clearRoute;
 $('btnStop').onclick = clearRoute;
 function clearRoute(){
   navigating=false; route=null; dest=null;
+  camZoom=null; camPitch=null; nextDist=Infinity; trip=null;
   destMarker.remove();
   if(map.getSource('route')) map.getSource('route').setData({type:'FeatureCollection',features:[]});
   ['sheet','instr','navBar'].forEach(id=>$(id).style.display='none');
@@ -801,11 +876,16 @@ async function updateNav(){
   if(!route || !me) return;
   const steps = route.legs[0].steps;
   // aangekomen?
-  if(dist(me,dest)<25){ $('instrArrow').textContent='●'; $('instrDist').textContent='Aangekomen'; $('instrText').textContent=destName; return; }
+  if(dist(me,dest)<30){
+    $('instrArrow').textContent='●'; $('instrDist').textContent='Aangekomen'; $('instrText').textContent=destName;
+    if(!arrived){ arrived=true; showPassed(); }
+    return;
+  }
   // volgende manoeuvre
   while(stepIdx < steps.length-1 && dist(me, steps[stepIdx+1].maneuver.location) < 25) stepIdx++;
   const next = steps[Math.min(stepIdx+1, steps.length-1)];
   const dNext = dist(me, next.maneuver.location);
+  nextDist = next.maneuver.type==='arrive' ? Infinity : dNext;
   $('instrArrow').textContent = stepArrow(next);
   $('instrDist').textContent = fmtDist(dNext);
   $('instrText').textContent = stepText(next);
@@ -982,6 +1062,7 @@ function renderLimit(){
   const el=$('limit');
   if(curLimit){ el.textContent=curLimit; el.style.display='flex'; } else el.style.display='none';
   $('speed').classList.toggle('over', !!curLimit && curKmh > curLimit+3);
+  updateWanted();
 }
 
 // ---------- Knoppen ----------
@@ -1007,6 +1088,75 @@ $('btn3d').onclick = ()=>{
   map.easeTo({pitch:is3d?(navigating?62:55):0, duration:600});
 };
 map.on('dragstart', ()=>{ follow=false; });
+// zelf zoomen met twee vingers = camera even loslaten (knop rechts zet hem terug)
+map.on('zoomstart', e=>{ if(e.originalEvent && navigating){ follow=false; camZoom=null; } });
+
+// ---------- Wanted-sterren: hoe harder te snel, hoe meer sterren ----------
+let wantedLvl=0;
+function updateWanted(){
+  let n=0;
+  if(curLimit && curKmh>curLimit+5) n=Math.min(5, 1+Math.floor((curKmh-curLimit-5)/10));
+  if(n===wantedLvl) return;
+  if(n>wantedLvl) sfx('wanted');
+  wantedLvl=n;
+  $('stars').style.display = n ? 'flex' : 'none';
+  [...$('stars').children].forEach((s,i)=>s.classList.toggle('on', i<n));
+  document.body.classList.toggle('wanted', n>=2);
+}
+
+// ---------- Geluidjes (WebAudio, geen bestanden nodig) ----------
+function sfx(kind){
+  if(!actx) return;
+  try{ if(actx.state==='suspended') actx.resume(); }catch(e){}
+  const notes = kind==='passed' ? [[523,0],[659,.12],[784,.24],[1047,.36],[1319,.52]]
+              : kind==='mission' ? [[392,0],[523,.15]]
+              : [[880,0],[660,.15]];
+  notes.forEach(([f,t])=>{
+    const o=actx.createOscillator(), g=actx.createGain();
+    o.type = kind==='wanted' ? 'square' : 'triangle';
+    o.frequency.value=f; o.connect(g); g.connect(actx.destination);
+    const s=actx.currentTime+t, len = kind==='passed' && t>=.5 ? .6 : .16;
+    g.gain.setValueAtTime(kind==='wanted'?.08:.22,s); g.gain.exponentialRampToValueAtTime(.001,s+len);
+    o.start(s); o.stop(s+len+.02);
+  });
+}
+
+// ---------- Missie-intro ----------
+function showMission(name){
+  $('missionName').textContent = name || 'Onderweg';
+  const m=$('mission'); m.classList.add('show'); sfx('mission');
+  clearTimeout(showMission._t); showMission._t=setTimeout(()=>m.classList.remove('show'), 2600);
+}
+
+// ---------- Missie geslaagd + respect ----------
+const RESPECT_KEY='neonmaps_respect';
+function getRespect(){ try{ return parseInt(localStorage.getItem(RESPECT_KEY)||'0',10)||0; }catch(e){ return 0; } }
+function levelOf(r){ return 1+Math.floor(r/250); }
+function showPassed(){
+  if(!trip) return;
+  const secs=Math.max(1,Math.round((Date.now()-trip.start)/1000));
+  const km=trip.dist/1000;
+  const avg = secs>20 ? km/(secs/3600) : 0;
+  const pen = Math.round(trip.overSec*2);
+  const earned = Math.max(5, Math.round(25 + km*20 - pen));
+  const before=getRespect(), after=before+earned;
+  try{ localStorage.setItem(RESPECT_KEY, String(after)); }catch(e){}
+  const mm=Math.floor(secs/60), ss=secs%60;
+  $('passedName').textContent = trip.name || '';
+  $('pTime').textContent = mm ? `${mm} min ${ss}s` : `${ss}s`;
+  $('pDist').textContent = km>=1 ? km.toFixed(1).replace('.',',')+' km' : Math.round(trip.dist)+' m';
+  $('pAvg').textContent = avg ? Math.round(avg)+' km/u' : '–';
+  $('pOver').textContent = trip.overSec>=1 ? Math.round(trip.overSec)+'s' : 'Nooit 👌';
+  $('pResp').textContent = `+${earned} RESPECT`;
+  const lvl=levelOf(after), into=after%250;
+  $('pLvl').textContent = (levelOf(before)<lvl ? `LEVEL UP! Je bent nu level ${lvl}` : `Level ${lvl}`) + ` · ${after} respect totaal`;
+  $('pBar').style.width='0';
+  $('passed').style.display='flex';
+  setTimeout(()=>{ $('pBar').style.width=Math.round(into/250*100)+'%'; }, 60);
+  sfx('passed');
+  try{ navigator.vibrate && navigator.vibrate([60,40,60]); }catch(e){}
+}
+$('pOk').onclick=()=>{ $('passed').style.display='none'; clearRoute(); };
 // thuis snel kiezen vanuit de zoekbalk
 $('search').addEventListener('focus', ()=>{
   const h=getHome(); if(!h || $('search').value.trim()) return;
