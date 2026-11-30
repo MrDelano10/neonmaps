@@ -292,8 +292,11 @@ const style = {
       filter:['all',['==',POI_CAT,''],['<=',['coalesce',['get','rank'],99],25]],
       layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':11,'text-max-width':8},
       paint:{'text-color':'#ffffff','text-halo-color':C.halo,'text-halo-width':1.5}},
+    {id:'poi-parking',type:'symbol',source:'omt','source-layer':'poi',minzoom:17.2,
+      filter:['==',POI_CAT,'parking'],
+      layout:{'icon-image':'nm-parking','icon-size':0.7,'icon-allow-overlap':false,'icon-padding':4}},
     {id:'poi-icons',type:'symbol',source:'omt','source-layer':'poi',minzoom:14.5,
-      filter:['!=',POI_CAT,''],
+      filter:['all',['!=',POI_CAT,''],['!=',POI_CAT,'parking']],
       layout:{
         'icon-image':['concat','nm-',POI_CAT],
         'icon-size':['interpolate',['linear'],['zoom'],14.5,0.55,17,0.8,19,1],
@@ -489,14 +492,14 @@ function onOrient(e){
   if(typeof curKmh!=='undefined' && curKmh>15) return;
   heading=h; targetHeading=h;   // de animatielus draait alles vloeiend mee
 }
-async function startCompass(fromTap){
+async function startCompass(fromTap, silent){
   try{
     if(typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function'){
       if(!fromTap) return false; // iPhone vraagt toestemming alleen na een tik
       const r = await DeviceOrientationEvent.requestPermission();
-      if(r!=='granted'){ toast('Geen toegang tot het kompas'); return false; }
+      if(r!=='granted'){ if(!silent) toast('Geen toegang tot het kompas'); return false; }
     }
-  }catch(e){ toast('Kompas niet beschikbaar'); return false; }
+  }catch(e){ if(!silent) toast('Kompas niet beschikbaar'); return false; }
   window.addEventListener('deviceorientationabsolute', onOrient);
   window.addEventListener('deviceorientation', onOrient);
   compassOn=true; follow=true;
@@ -518,7 +521,7 @@ $('btnCompass').onclick = async ()=>{
 startCompass(false);
 document.addEventListener('click', function firstTap(){
   document.removeEventListener('click', firstTap);
-  if(!compassOn) startCompass(true);
+  if(!compassOn) startCompass(true, true);
 });
 
 // ---------- Route-lagen ----------
@@ -659,13 +662,13 @@ $('poiHome').onclick=()=>{
 map.on('click', e=>{
   if(navigating) return;
   $('results').style.display='none';
-  const layers=['poi-icons','home-icon'].filter(l=>map.getLayer(l));
+  const layers=['poi-icons','poi-parking','home-icon'].filter(l=>map.getLayer(l));
   const f = layers.length ? map.queryRenderedFeatures([[e.point.x-12,e.point.y-12],[e.point.x+12,e.point.y+12]],{layers})[0] : null;
   if(f){
     const p=f.geometry.coordinates.slice();
     if(f.layer.id==='home-icon') openPoi('home','Thuis',p);
     else{
-      const cat=map.getLayer('poi-icons') && f.layer.id==='poi-icons' ? catOf(f.properties) : null;
+      const cat=catOf(f.properties);
       if(cat) openPoi(cat, f.properties.name||f.properties['name:latin']||'', p);
     }
     return;
@@ -839,12 +842,23 @@ function parseMax(v){
   const n=parseInt(s,10); return isNaN(n)?null:n;
 }
 
-async function overpass(q){
-  const r = await fetch(OVERPASS,{method:'POST',
-    headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'data='+encodeURIComponent(q)});
-  if(!r.ok) throw new Error('overpass '+r.status);
-  return r.json();
+// twee Overpass-servers tegelijk: de snelste die werkt wint
+const OVERPASS_SERVERS = [OVERPASS, 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+async function overpassOne(url, q){
+  const ac = new AbortController(); const to = setTimeout(()=>ac.abort(), 20000);
+  try{
+    const r = await fetch(url,{method:'POST', signal:ac.signal,
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'data='+encodeURIComponent(q)});
+    if(!r.ok) throw new Error('overpass '+r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+function overpass(q){
+  return new Promise((resolve,reject)=>{
+    let fails=0;
+    OVERPASS_SERVERS.forEach(u=>overpassOne(u,q).then(resolve, e=>{ if(++fails===OVERPASS_SERVERS.length) reject(e); }));
+  });
 }
 
 function addCam(id, p, max, kind, label){
