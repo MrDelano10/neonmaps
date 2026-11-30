@@ -82,6 +82,22 @@
   #speed.over{border-color:#ff3b5c;background:rgba(80,10,25,.9)}
   #layerBtn.off{opacity:.45}
   #btnCompass.on{background:#ff4fd8;border-color:#fff}
+  #map{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  /* infokaart van een plek */
+  #poiCard{position:fixed;left:12px;right:12px;bottom:calc(var(--sb) + 12px);z-index:13;padding:16px;display:none;max-height:55vh;overflow:auto}
+  #poiTop{display:flex;align-items:center;gap:12px}
+  #poiIcon{width:44px;height:44px;flex:0 0 auto}
+  #poiTitle{flex:1;min-width:0}
+  #poiName{font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #poiSub{font-size:13px;color:var(--muted);margin-top:2px}
+  #poiDetails{margin-top:12px;font-size:14px;line-height:1.45}
+  #poiDetails .row{display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+  #poiDetails .k{color:var(--muted);flex:0 0 76px}
+  #poiDetails .v{flex:1;min-width:0;overflow-wrap:anywhere}
+  #poiDetails a{color:var(--pink2)}
+  #poiDetails .hours div{white-space:nowrap}
+  #poiBtns{display:flex;gap:10px;margin-top:14px}
+  .dest{background:none;border:0;box-shadow:none;width:34px;height:44px}
   .maplibregl-ctrl-attrib{background:rgba(0,0,0,.4)!important;color:#888!important;font-size:10px}
   .maplibregl-ctrl-attrib a{color:#aaa!important}
   .maplibregl-ctrl-bottom-right{bottom:var(--sb)}
@@ -139,6 +155,19 @@
   <button class="btn ghost" id="btnStop" style="flex:0 0 auto">Stop</button>
 </div>
 
+<div id="poiCard" class="panel">
+  <div id="poiTop">
+    <img id="poiIcon" alt="">
+    <div id="poiTitle"><div id="poiName"></div><div id="poiSub"></div></div>
+    <button class="btn ghost" id="poiClose">✕</button>
+  </div>
+  <div id="poiDetails"></div>
+  <div id="poiBtns">
+    <button class="btn ghost" id="poiHome">Als thuis</button>
+    <button class="btn go" id="poiRoute">Route hierheen</button>
+  </div>
+</div>
+
 <div id="toast" class="panel"></div>
 
 <script>
@@ -168,6 +197,66 @@ const roadW = k => ['interpolate',['exponential',1.6],['zoom'],
 const roadWidth = roadW(1);
 const roadFilter = ['all',['==',['geometry-type'],'LineString'],
   ['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service','street'],true,false]];
+
+// ---------- Plekken (winkels enz.) met eigen neon-iconen ----------
+const POI_CAT = ['match',['get','subclass'],
+  ['supermarket','convenience','greengrocer','bakery','butcher','deli','grocery'],'grocery',
+  ['clothes','shoes','boutique','fashion','bag'],'clothes',
+  ['electronics','mobile_phone','computer','hifi','video_games'],'electronics',
+  ['hairdresser','beauty','barber'],'barber',
+  ['atm'],'atm',['bank','bureau_de_change'],'bank',
+  ['car_repair','car','tyres','car_parts','car_wash'],'garage',
+  ['motorcycle'],'moto',['bicycle'],'bicycle',
+  ['fuel'],'fuel',['charging_station'],'charging',
+  ['fitness_centre','sports_centre','fitness_station'],'gym',
+  ['restaurant'],'food',['fast_food','food_court'],'fastfood',['cafe','ice_cream'],'cafe',['bar','pub','biergarten','nightclub'],'bar',
+  ['pharmacy','chemist'],'pharmacy',['hospital','clinic','doctors','dentist'],'health',
+  ['parking'],'parking',
+  ['match',['get','class'],
+    'grocery','grocery','clothing_store','clothes','fuel','fuel','bank','bank',
+    'cafe','cafe','restaurant','food','fast_food','fastfood','bar','bar','beer','bar',
+    'pharmacy','pharmacy','hospital','health','parking','parking','car','garage','ice_cream','cafe',
+    '']];
+const CATS = {
+  grocery:   {label:'Supermarkt',          color:'#4fe3c1', s:'M4 10h16l-1.6 9.5H5.6z M8 10l3-5.5 M16 10l-3-5.5 M9 13.5v3 M12 13.5v3 M15 13.5v3'},
+  clothes:   {label:'Kledingwinkel',       color:'#ff6fb5', f:'M8 3 3 6l2 4.2 2-1V21h10V9.2l2 1L21 6l-5-3c-.6 1.6-2.2 2.6-4 2.6S8.6 4.6 8 3z'},
+  electronics:{label:'Elektronica',        color:'#b48cff', s:'M4 15v-3a8 8 0 0 1 16 0v3 M4 14h3v6H4z M17 14h3v6h-3z'},
+  barber:    {label:'Kapper',              color:'#ffd166', s:'M9.2 8.2 20 19 M9.2 15.8 20 5 M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0'},
+  atm:       {label:'Geldautomaat',        color:'#7cff6b', s:'M3 6h18v12H3z M3 10h18 M7 14.5h4'},
+  bank:      {label:'Bank',                color:'#7cff6b', s:'M3 10l9-6 9 6 M5.5 10v7.5 M10 10v7.5 M14 10v7.5 M18.5 10v7.5 M3 20h18'},
+  garage:    {label:'Garage',              color:'#ff8a3d', s:'M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5L15 12l-2.5-.5L12 9z'},
+  moto:      {label:'Motorwinkel',         color:'#ff8a3d', s:'M2.5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M15.5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M5.5 17l4-6h5l4 6 M12 11l-2-4h3'},
+  bicycle:   {label:'Fietsenwinkel',       color:'#4fc3ff', s:'M2 17.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0 M15 17.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0 M5.5 17.5 9 10h6l3.5 7.5 M9 10l3 7.5 M13.5 6.5h3'},
+  fuel:      {label:'Tankstation',         color:'#4fc3ff', s:'M5 20V5.5a1.5 1.5 0 0 1 1.5-1.5h6a1.5 1.5 0 0 1 1.5 1.5V20 M4 20h11 M7.5 8h4 M14 10h2a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 0 3 0V8.5L18 6'},
+  charging:  {label:'Laadpaal',            color:'#4fc3ff', f:'M13 2 4 14h7l-1 8 9-12h-7z'},
+  gym:       {label:'Fitness',             color:'#8fa2ff', s:'M2.5 12h19 M6.5 7v10 M17.5 7v10 M4 9v6 M20 9v6'},
+  food:      {label:'Restaurant',          color:'#ff9f6b', s:'M7 3v18 M4 3v5a3 3 0 0 0 6 0V3 M17 21V3c-2 0-3.5 2-3.5 5.5S15 12 17 12'},
+  fastfood:  {label:'Fastfood',            color:'#ff9f6b', s:'M4 11a8 5.5 0 0 1 16 0z M3.5 14.5h17 M5 17.5h14a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5z'},
+  cafe:      {label:'Café',                color:'#d9a46b', s:'M4 9h12.5v4a5 5 0 0 1-5 5h-2.5a5 5 0 0 1-5-5z M16.5 10.5h1.5a2.5 2.5 0 0 1 0 5h-1.5 M8 3.5v2.5 M12 3.5v2.5'},
+  bar:       {label:'Bar',                 color:'#ffd166', s:'M5 4h14l-7 8z M12 12v7.5 M8 20h8'},
+  pharmacy:  {label:'Apotheek',            color:'#4fe37a', f:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z'},
+  health:    {label:'Ziekenhuis / dokter', color:'#ff4f6b', f:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z'},
+  parking:   {label:'Parking',             color:'#4f8bff', t:'P'},
+  home:      {label:'Thuis',               color:'#ff4fd8', f:'M12 3l9 8h-3v9h-4.5v-6h-3v6H6v-9H3z'}
+};
+function drawIcon(cat, px){
+  const c=CATS[cat]; const S=px||72;
+  const cv=document.createElement('canvas'); cv.width=S; cv.height=S;
+  const g=cv.getContext('2d'), m=S/2, r=S*0.40;
+  g.shadowColor=c.color; g.shadowBlur=S*0.12;
+  g.beginPath(); g.arc(m,m,r,0,Math.PI*2); g.fillStyle='#0e0a24'; g.fill();
+  g.lineWidth=S*0.07; g.strokeStyle=c.color; g.stroke();
+  g.shadowBlur=0;
+  const k=(r*1.15)/24; g.save(); g.translate(m-12*k,m-12*k); g.scale(k,k);
+  g.fillStyle='#fff'; g.strokeStyle='#fff'; g.lineWidth=2.3; g.lineCap='round'; g.lineJoin='round';
+  if(c.f) g.fill(new Path2D(c.f));
+  if(c.s) g.stroke(new Path2D(c.s));
+  if(c.t){ g.font='900 17px Inter,Arial,sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(c.t,12,13); }
+  g.restore();
+  return cv;
+}
+const iconURL = {};
+const iconFor = cat => iconURL[cat] || (iconURL[cat]=drawIcon(cat,96).toDataURL());
 
 const style = {
   version:8, glyphs:GLYPHS,
@@ -199,9 +288,20 @@ const style = {
     {id:'road-label',type:'symbol',source:'omt','source-layer':'transportation_name',minzoom:14,
       layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12},
       paint:{'text-color':C.label,'text-halo-color':C.halo,'text-halo-width':1.5}},
-    {id:'poi',type:'symbol',source:'omt','source-layer':'poi',minzoom:16,
-      filter:['<=',['coalesce',['get','rank'],99],25],
+    {id:'poi',type:'symbol',source:'omt','source-layer':'poi',minzoom:16.5,
+      filter:['all',['==',POI_CAT,''],['<=',['coalesce',['get','rank'],99],25]],
       layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':11,'text-max-width':8},
+      paint:{'text-color':'#ffffff','text-halo-color':C.halo,'text-halo-width':1.5}},
+    {id:'poi-icons',type:'symbol',source:'omt','source-layer':'poi',minzoom:14.5,
+      filter:['!=',POI_CAT,''],
+      layout:{
+        'icon-image':['concat','nm-',POI_CAT],
+        'icon-size':['interpolate',['linear'],['zoom'],14.5,0.55,17,0.8,19,1],
+        'icon-allow-overlap':false,'icon-padding':2,
+        'symbol-sort-key':['coalesce',['get','rank'],99],
+        'text-field':['step',['zoom'],'',16.5,['get','name']],
+        'text-font':['Noto Sans Bold'],'text-size':11,'text-max-width':8,
+        'text-offset':[0,1.6],'text-anchor':'top','text-optional':true},
       paint:{'text-color':'#ffffff','text-halo-color':C.halo,'text-halo-width':1.5}},
     {id:'place',type:'symbol',source:'omt','source-layer':'place',
       layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],
@@ -261,7 +361,8 @@ playerEl.innerHTML='<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2l7 19-7-4
 const player = new maplibregl.Marker({element:playerEl, rotationAlignment:'map', pitchAlignment:'map'})
   .setLngLat(FALLBACK);
 const destEl = document.createElement('div'); destEl.className='dest';
-const destMarker = new maplibregl.Marker({element:destEl});
+destEl.innerHTML='<svg viewBox="0 0 34 44" width="34" height="44"><path d="M17 2C9 2 3 8 3 16c0 10 14 26 14 26s14-16 14-26C31 8 25 2 17 2z" fill="#ff4fd8" stroke="#fff" stroke-width="3"/><circle cx="17" cy="16" r="5.5" fill="#1a0020"/></svg>';
+const destMarker = new maplibregl.Marker({element:destEl, anchor:'bottom'});
 
 // ---------- GPS ----------
 function startGPS(){
@@ -270,31 +371,111 @@ function startGPS(){
     toast(err.code===1 ? 'Geef locatietoegang in je instellingen' : 'Locatie niet gevonden');
   }, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
 }
+// vloeiende weergave: positie en richting worden tussen GPS-updates geïnterpoleerd
+let disp=null, animFrom=null, animTo=null, animStart=0, animDur=1000, lastFixTime=0;
+let targetHeading=0, dispHeading=0, camLockUntil=0, routeIdx=0, lastRouteDraw=0;
+let lastCam=null;
+
 function onPos(pos){
   const p=[pos.coords.longitude,pos.coords.latitude];
   const first = !me;
-  if(pos.coords.heading!=null && !isNaN(pos.coords.heading) && (pos.coords.speed||0)>1) heading=pos.coords.heading;
-  else if(lastFix && dist(lastFix,p)>6) heading=bearing(lastFix,p);
-  if(!lastFix || dist(lastFix,p)>6) lastFix=p;
-  me=p;
-  player.setLngLat(p).setRotation(heading);
-  if(first){ player.addTo(map); map.jumpTo({center:p, zoom:16.8, pitch:is3d?60:0}); }
   const kmh = Math.max(0,Math.round((pos.coords.speed||0)*3.6));
   curKmh = kmh;
+  let gpsHeading=null;
+  if(pos.coords.heading!=null && !isNaN(pos.coords.heading) && (pos.coords.speed||0)>1) gpsHeading=pos.coords.heading;
+  else if(lastFix && dist(lastFix,p)>6) gpsHeading=bearing(lastFix,p);
+  if(!lastFix || dist(lastFix,p)>6) lastFix=p;
+  if(gpsHeading!=null && (!compassOn || kmh>15)){ heading=gpsHeading; targetHeading=gpsHeading; }
+  me=p;
+  // animatie van de huidige getoonde plek naar de nieuwe GPS-plek
+  const now=performance.now();
+  if(!disp){ disp=p.slice(); animFrom=p.slice(); animTo=p.slice(); dispHeading=targetHeading; }
+  else{
+    animFrom=disp.slice(); animTo=p;
+    animDur = lastFixTime ? Math.min(1600, Math.max(300, now-lastFixTime)) : 1000;
+    // grote sprong (bv. eerste echte fix na netwerk-locatie): meteen springen
+    if(dist(animFrom,animTo)>300){ animFrom=p.slice(); disp=p.slice(); }
+  }
+  animStart=now; lastFixTime=now;
+  if(first){ player.setLngLat(p).addTo(map); camLockUntil=now+50; map.jumpTo({center:p, zoom:16.8, pitch:is3d?60:0}); }
   $('speedVal').textContent=kmh;
   $('speed').style.display='flex';
   if(first) loadCameras(boxAround(p, 0.25));
   checkSpeedLimit();
   checkAlerts();
   if(navigating) updateNav();
-  if(follow) camFollow();
 }
 function camFollow(){
   if(!me) return;
-  if(navigating) map.easeTo({center:me, bearing:heading, pitch:is3d?62:0, zoom:17.2, duration:900, offset:[0,140]});
-  else if(compassOn) map.easeTo({center:me, bearing:heading, duration:600});
-  else map.easeTo({center:me, duration:600});
+  const pos = disp || me;
+  const dur = navigating ? 900 : 600;
+  camLockUntil = performance.now()+dur+50;
+  if(navigating) map.easeTo({center:pos, bearing:dispHeading, pitch:is3d?62:0, zoom:17.2, duration:dur,
+    padding:{top:Math.round(window.innerHeight*0.38),bottom:0,left:0,right:0}});
+  else if(compassOn) map.easeTo({center:pos, bearing:dispHeading, duration:dur});
+  else map.easeTo({center:pos, duration:dur});
 }
+
+// projectie van een punt op een lijnstuk (meters-benadering)
+function projSeg(p,a,b){
+  const k=Math.cos(rad(p[1])), X=111320*k, Y=110540;
+  const ax=a[0]*X, ay=a[1]*Y, bx=b[0]*X, by=b[1]*Y, px=p[0]*X, py=p[1]*Y;
+  const dx=bx-ax, dy=by-ay, L=dx*dx+dy*dy;
+  let t=L?((px-ax)*dx+(py-ay)*dy)/L:0; t=Math.max(0,Math.min(1,t));
+  const qx=ax+t*dx, qy=ay+t*dy;
+  return {p:[qx/X, qy/Y], d:Math.hypot(px-qx,py-qy), t};
+}
+function snapToRoute(p){
+  if(!route) return null;
+  const c=route.geometry.coordinates;
+  let best=null;
+  const from=Math.max(0,routeIdx-3), to=Math.min(c.length-2, routeIdx+80);
+  for(let i=from;i<=to;i++){
+    const r=projSeg(p,c[i],c[i+1]);
+    if(!best || r.d<best.d) best={...r,i};
+  }
+  if(best && best.d>40){ // ver weg: volledige zoektocht
+    for(let i=0;i<c.length-1;i++){ const r=projSeg(p,c[i],c[i+1]); if(r.d<best.d) best={...r,i}; }
+  }
+  if(best) routeIdx=best.i;
+  return best;
+}
+function drawRemaining(snap){
+  const src=map.getSource('route'); if(!src||!route) return;
+  const c=route.geometry.coordinates;
+  src.setData({type:'Feature',geometry:{type:'LineString',coordinates:[snap.p, ...c.slice(snap.i+1)]}});
+}
+
+// animatielus: ~60 keer per seconde
+function frame(now){
+  if(disp && animTo){
+    const t=Math.min(1,(now-animStart)/animDur);
+    let pos=[animFrom[0]+(animTo[0]-animFrom[0])*t, animFrom[1]+(animTo[1]-animFrom[1])*t];
+    if(navigating && route){
+      const snap=snapToRoute(pos);
+      if(snap){
+        if(snap.d<25) pos=snap.p;              // netjes op de weg houden
+        if(now-lastRouteDraw>100){ lastRouteDraw=now; drawRemaining(snap); }
+      }
+    }
+    disp=pos;
+    const dh=((targetHeading-dispHeading+540)%360)-180;
+    dispHeading=(dispHeading+dh*0.12+360)%360;
+    player.setLngLat(pos).setRotation(dispHeading);
+    if(follow && now>camLockUntil){
+      const rotate = navigating || compassOn;
+      const moved = !lastCam || Math.abs(lastCam[0]-pos[0])>1e-7 || Math.abs(lastCam[1]-pos[1])>1e-7 ||
+                    (rotate && Math.abs(((lastCam[2]-dispHeading+540)%360)-180)>0.15);
+      if(moved){
+        const o={center:pos}; if(rotate) o.bearing=dispHeading;
+        map.jumpTo(o);
+        lastCam=[pos[0],pos[1],dispHeading];
+      }
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 
 // ---------- Kompas: volg de richting van je telefoon ----------
 let compassOn=false, compassHeading=null, lastCompassApply=0;
@@ -303,18 +484,10 @@ function onOrient(e){
         : (e.absolute && e.alpha!=null) ? 360-e.alpha : null;
   if(h==null || isNaN(h)) return;
   h = (h + ((screen.orientation && screen.orientation.angle) || 0) + 360) % 360;
-  // rustig bijsturen zodat de kaart niet trilt
-  if(compassHeading==null) compassHeading=h;
-  else{ const d=((h-compassHeading+540)%360)-180; compassHeading=(compassHeading+d*0.25+360)%360; }
+  compassHeading=h;
   // bij snel rijden is de GPS-richting betrouwbaarder
   if(typeof curKmh!=='undefined' && curKmh>15) return;
-  heading=compassHeading;
-  player.setRotation(heading);
-  const now=performance.now();
-  if(follow && now-lastCompassApply>80 && !map.isMoving()){
-    lastCompassApply=now;
-    map.jumpTo({bearing:heading});
-  }
+  heading=h; targetHeading=h;   // de animatielus draait alles vloeiend mee
 }
 async function startCompass(fromTap){
   try{
@@ -357,10 +530,20 @@ map.on('load', ()=>{
     paint:{'line-color':'#ff6ee0','line-width':['interpolate',['linear'],['zoom'],12,4,18,16]}});
   map.addLayer({id:'route-core',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},
     paint:{'line-color':'#ffd3f6','line-width':['interpolate',['linear'],['zoom'],12,1,18,4]}});
+  map.addSource('home',{type:'geojson',data:homeGeo()});
+  map.addLayer({id:'home-icon',type:'symbol',source:'home',
+    layout:{'icon-image':'nm-home','icon-size':['interpolate',['linear'],['zoom'],10,0.6,17,0.9],'icon-allow-overlap':true}});
   map.addSource('tc',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({id:'tc-line',type:'line',source:'tc',layout:{'line-cap':'round','line-join':'round'},
     paint:{'line-color':'#ffb020','line-width':['interpolate',['linear'],['zoom'],10,3,18,10],'line-opacity':.75,'line-dasharray':[2,1.5]}},'route-glow');
   if(route) map.getSource('route').setData({type:'Feature',geometry:route.geometry});
+});
+// iconen worden pas getekend als de kaart ze nodig heeft
+map.on('styleimagemissing', e=>{
+  const id=e.id; if(!id.startsWith('nm-')) return;
+  const cat=id.slice(3); if(!CATS[cat] || map.hasImage(id)) return;
+  const cv=drawIcon(cat,72);
+  map.addImage(id, cv.getContext('2d').getImageData(0,0,72,72), {pixelRatio:2});
 });
 // GPS start meteen, ook als de kaart nog laadt
 startGPS();
@@ -396,16 +579,143 @@ async function doSearch(q){
   }catch(err){ toast('Zoeken mislukt'); }
 }
 
-// tik op de kaart = bestemming kiezen
+// ---------- Tikken op een plek = info (geen route) ----------
+const HOME_KEY='neonmaps_home';
+function getHome(){ try{ return JSON.parse(localStorage.getItem(HOME_KEY)||'null'); }catch(e){ return null; } }
+function homeGeo(){
+  const h=getHome();
+  return {type:'FeatureCollection',features:h?[{type:'Feature',properties:{name:h.name||'Thuis'},geometry:{type:'Point',coordinates:h.p}}]:[]};
+}
+let poiCur=null, poiReq=0;
+const DAYS={Mo:'ma',Tu:'di',We:'wo',Th:'do',Fr:'vr',Sa:'za',Su:'zo',PH:'feestdagen',off:'gesloten',closed:'gesloten'};
+function nlHours(s){
+  return s.split(';').map(x=>x.trim()).filter(Boolean)
+    .map(x=>x.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|off|closed)\b/g,m=>DAYS[m]).replace(/24\/7/,'dag en nacht open'));
+}
+function addRow(box,k,v){
+  const r=document.createElement('div'); r.className='row';
+  const a=document.createElement('div'); a.className='k'; a.textContent=k;
+  const b=document.createElement('div'); b.className='v';
+  if(v instanceof Node) b.appendChild(v); else b.textContent=v;
+  r.appendChild(a); r.appendChild(b); box.appendChild(r);
+}
+function openPoi(cat, name, p){
+  poiCur={cat,name,p};
+  $('results').style.display='none'; $('sheet').style.display='none';
+  $('poiIcon').src=iconFor(cat);
+  $('poiName').textContent=name||CATS[cat].label;
+  $('poiSub').textContent=CATS[cat].label + (me?` · ${fmtDist(dist(me,p))}`:'');
+  $('poiHome').style.display = cat==='home' ? 'none' : '';
+  const box=$('poiDetails'); box.innerHTML='';
+  if(cat==='home'){
+    const rm=document.createElement('a'); rm.href='#'; rm.textContent='Thuis verwijderen';
+    rm.onclick=ev=>{ ev.preventDefault(); try{localStorage.removeItem(HOME_KEY);}catch(e){} refreshHome(); closePoi(); toast('Thuis verwijderd'); };
+    addRow(box,'Thuis',rm);
+  } else {
+    addRow(box,'Info','Laden…');
+    loadPoiDetails(name,p,++poiReq);
+  }
+  $('poiCard').style.display='block';
+}
+function closePoi(){ $('poiCard').style.display='none'; poiCur=null; }
+async function loadPoiDetails(name,p,req){
+  const box=$('poiDetails');
+  try{
+    const nm = name ? `["name"="${name.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}"]` : '["shop"]';
+    const j = await overpass(`[out:json][timeout:10];nwr(around:60,${p[1]},${p[0]})${nm};out tags center 1;`);
+    if(req!==poiReq) return;
+    box.innerHTML='';
+    const t=(j.elements[0]&&j.elements[0].tags)||{};
+    const street=[t['addr:street'],t['addr:housenumber']].filter(Boolean).join(' ');
+    const city=[t['addr:postcode'],t['addr:city']].filter(Boolean).join(' ');
+    if(street||city) addRow(box,'Adres',[street,city].filter(Boolean).join(', '));
+    if(t.brand && t.brand!==name) addRow(box,'Merk',t.brand);
+    if(t.opening_hours){
+      const h=document.createElement('div'); h.className='hours';
+      nlHours(t.opening_hours).forEach(l=>{ const d=document.createElement('div'); d.textContent=l; h.appendChild(d); });
+      addRow(box,'Open',h);
+    }
+    const phone=t.phone||t['contact:phone'];
+    if(phone){ const a=document.createElement('a'); a.href='tel:'+phone.replace(/[^+\d]/g,''); a.textContent=phone; addRow(box,'Telefoon',a); }
+    let web=t.website||t['contact:website'];
+    if(web){ if(!/^https?:\/\//i.test(web)) web='https://'+web; const a=document.createElement('a'); a.href=web; a.target='_blank'; a.rel='noopener'; a.textContent=web.replace(/^https?:\/\/(www\.)?/i,'').replace(/\/$/,''); addRow(box,'Website',a); }
+    if(t.cuisine) addRow(box,'Keuken',t.cuisine.replace(/;/g,', ').replace(/_/g,' '));
+    if(t.wheelchair==='yes') addRow(box,'Rolstoel','Toegankelijk');
+    if(!box.children.length) addRow(box,'Info','Geen extra info bekend op OpenStreetMap');
+  }catch(e){
+    if(req!==poiReq) return;
+    box.innerHTML=''; addRow(box,'Info','Info kon niet geladen worden');
+  }
+}
+function refreshHome(){ const s=map.getSource('home'); if(s) s.setData(homeGeo()); }
+$('poiClose').onclick=closePoi;
+$('poiRoute').onclick=()=>{ if(!poiCur) return; const c=poiCur; closePoi(); pickDest(c.p, c.name||CATS[c.cat].label); };
+$('poiHome').onclick=()=>{
+  if(!poiCur) return;
+  try{ localStorage.setItem(HOME_KEY, JSON.stringify({p:poiCur.p, name:'Thuis'})); }catch(e){ toast('Opslaan lukt niet'); return; }
+  refreshHome(); closePoi(); toast('Opgeslagen als thuis');
+};
+
 map.on('click', e=>{
   if(navigating) return;
   $('results').style.display='none';
-  pickDest([e.lngLat.lng,e.lngLat.lat], 'Gekozen punt');
+  const layers=['poi-icons','home-icon'].filter(l=>map.getLayer(l));
+  const f = layers.length ? map.queryRenderedFeatures([[e.point.x-12,e.point.y-12],[e.point.x+12,e.point.y+12]],{layers})[0] : null;
+  if(f){
+    const p=f.geometry.coordinates.slice();
+    if(f.layer.id==='home-icon') openPoi('home','Thuis',p);
+    else{
+      const cat=map.getLayer('poi-icons') && f.layer.id==='poi-icons' ? catOf(f.properties) : null;
+      if(cat) openPoi(cat, f.properties.name||f.properties['name:latin']||'', p);
+    }
+    return;
+  }
+  closePoi();
 });
+// categorie bepalen in JavaScript (zelfde regels als op de kaart)
+function catOf(pr){
+  const sub=pr.subclass, cls=pr.class;
+  const S={supermarket:'grocery',convenience:'grocery',greengrocer:'grocery',bakery:'grocery',butcher:'grocery',deli:'grocery',grocery:'grocery',
+    clothes:'clothes',shoes:'clothes',boutique:'clothes',fashion:'clothes',bag:'clothes',
+    electronics:'electronics',mobile_phone:'electronics',computer:'electronics',hifi:'electronics',video_games:'electronics',
+    hairdresser:'barber',beauty:'barber',barber:'barber',atm:'atm',bank:'bank',bureau_de_change:'bank',
+    car_repair:'garage',car:'garage',tyres:'garage',car_parts:'garage',car_wash:'garage',motorcycle:'moto',bicycle:'bicycle',
+    fuel:'fuel',charging_station:'charging',fitness_centre:'gym',sports_centre:'gym',fitness_station:'gym',
+    restaurant:'food',fast_food:'fastfood',food_court:'fastfood',cafe:'cafe',ice_cream:'cafe',bar:'bar',pub:'bar',biergarten:'bar',nightclub:'bar',
+    pharmacy:'pharmacy',chemist:'pharmacy',hospital:'health',clinic:'health',doctors:'health',dentist:'health',parking:'parking'};
+  const Cl={grocery:'grocery',clothing_store:'clothes',fuel:'fuel',bank:'bank',cafe:'cafe',restaurant:'food',fast_food:'fastfood',bar:'bar',beer:'bar',
+    pharmacy:'pharmacy',hospital:'health',parking:'parking',car:'garage',ice_cream:'cafe'};
+  return S[sub] || Cl[cls] || null;
+}
+
+// lang drukken op de kaart = bestemming kiezen
+(function(){
+  const cont=map.getCanvasContainer(); let timer=null, start=null;
+  const cancel=()=>{ clearTimeout(timer); timer=null; start=null; };
+  cont.addEventListener('touchstart', e=>{
+    if(navigating || e.touches.length!==1){ cancel(); return; }
+    const t=e.touches[0], r=cont.getBoundingClientRect();
+    start=[t.clientX-r.left, t.clientY-r.top];
+    clearTimeout(timer);
+    timer=setTimeout(()=>{
+      if(!start) return;
+      const ll=map.unproject(start); cancel();
+      try{ navigator.vibrate && navigator.vibrate(25); }catch(e){}
+      closePoi(); pickDest([ll.lng,ll.lat],'Gekozen punt');
+    },550);
+  },{passive:true});
+  cont.addEventListener('touchmove', e=>{
+    if(!start) return; const t=e.touches[0], r=cont.getBoundingClientRect();
+    if(Math.hypot(t.clientX-r.left-start[0], t.clientY-r.top-start[1])>10) cancel();
+  },{passive:true});
+  cont.addEventListener('touchend', cancel); cont.addEventListener('touchcancel', cancel);
+  map.on('contextmenu', e=>{ if(!navigating){ closePoi(); pickDest([e.lngLat.lng,e.lngLat.lat],'Gekozen punt'); } });
+})();
 
 // ---------- Route (OSRM) ----------
 async function pickDest(lnglat, name){
   dest=lnglat; destName=name;
+  if(typeof closePoi==='function') closePoi();
   destMarker.setLngLat(dest).addTo(map);
   $('sheetTitle').textContent=name; $('sheetSub').textContent='Route berekenen…';
   $('sheet').style.display='block';
@@ -426,7 +736,7 @@ async function getRoute(){
   try{
     const r = await fetch(url); const j = await r.json();
     if(j.code!=='Ok' || !j.routes.length) throw 0;
-    route=j.routes[0]; stepIdx=0;
+    route=j.routes[0]; stepIdx=0; routeIdx=0;
     const src=map.getSource('route');
     if(src) src.setData({type:'Feature',geometry:route.geometry});
     return true;
@@ -459,7 +769,7 @@ function stepArrow(s){
 $('btnGo').onclick = async ()=>{
   if(!route) return;
   navigating=true; follow=true;
-  $('sheet').style.display='none'; $('searchWrap').style.display='none';
+  $('sheet').style.display='none'; $('searchWrap').style.display='none'; closePoi();
   $('instr').style.display='flex'; $('navBar').style.display='flex'; $('speed').style.display='flex';
   try{ if('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
   updateNav(); camFollow();
@@ -473,7 +783,10 @@ function clearRoute(){
   ['sheet','instr','navBar'].forEach(id=>$(id).style.display='none');
   $('searchWrap').style.display='block';
   try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock=null;
-  follow=true; if(me) map.easeTo({center:me, zoom:16, pitch:is3d?55:0, bearing:0, duration:800});
+  follow=true;
+  if(me){ camLockUntil=performance.now()+850;
+    map.easeTo({center:disp||me, zoom:16.5, pitch:is3d?55:0, bearing:compassOn?dispHeading:0, duration:800, padding:{top:0,bottom:0,left:0,right:0}}); }
+  else map.setPadding({top:0,bottom:0,left:0,right:0});
 }
 document.addEventListener('visibilitychange', async ()=>{
   if(navigating && document.visibilityState==='visible' && 'wakeLock' in navigator){
@@ -667,15 +980,28 @@ $('layerBtn').onclick = ()=>{
   toast(showCams?'Flitspalen aan':'Flitspalen uit');
 };
 $('btnLocate').onclick = ()=>{
-  follow=true;
-  if(me){ if(navigating) camFollow(); else map.easeTo({center:me, zoom:16.5, duration:700}); }
+  follow=true; lastCam=null;
+  if(me){
+    if(navigating) camFollow();
+    else{ camLockUntil=performance.now()+750; map.easeTo({center:disp||me, zoom:Math.max(map.getZoom(),16.5), duration:700}); }
+  }
   else toast('Wachten op GPS…');
 };
 $('btn3d').onclick = ()=>{
   is3d=!is3d; $('btn3d').textContent = is3d?'3D':'2D';
+  camLockUntil=performance.now()+650;
   map.easeTo({pitch:is3d?(navigating?62:55):0, duration:600});
 };
 map.on('dragstart', ()=>{ follow=false; });
+// thuis snel kiezen vanuit de zoekbalk
+$('search').addEventListener('focus', ()=>{
+  const h=getHome(); if(!h || $('search').value.trim()) return;
+  const box=$('results'); box.innerHTML='';
+  const d=document.createElement('div'); d.className='res';
+  d.innerHTML='<b>Thuis</b><span>Route naar huis</span>';
+  d.onclick=()=>{ box.style.display='none'; $('search').blur(); pickDest(h.p,'Thuis'); };
+  box.appendChild(d); box.style.display='block';
+});
 </script>
 </body>
 </html>
